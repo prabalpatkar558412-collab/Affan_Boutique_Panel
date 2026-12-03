@@ -89,12 +89,32 @@ export function Shell({
   const mobileButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (navRef.current) navRef.current.scrollTop = Number(sessionStorage.getItem('affan-nav-scroll') || 0);
+    let frame = 0;
+    try {
+      const savedOpen = localStorage.getItem('affan-sidebar-open') === 'true';
+      const groups: unknown = JSON.parse(localStorage.getItem('affan-sidebar-closed-groups') || '[]');
+      const scroll = Number(localStorage.getItem('affan-nav-scroll') || sessionStorage.getItem('affan-nav-scroll') || 0);
+      frame = requestAnimationFrame(() => {
+        setOpen(savedOpen);
+        if (Array.isArray(groups)) setClosedGroups(groups.filter((g): g is string => typeof g === 'string'));
+        requestAnimationFrame(() => { if (navRef.current && Number.isFinite(scroll)) navRef.current.scrollTop = scroll; });
+      });
+    } catch {}
+    return () => cancelAnimationFrame(frame);
   }, []);
-  function closeNavigation() {
-    setOpen(false);
-    setAccountOpen(false);
-    mobileButtonRef.current?.focus();
+  function changeNavigation(next: boolean) {
+    setOpen(next);
+    try { localStorage.setItem('affan-sidebar-open', String(next)); } catch {}
+    if (!next) { setAccountOpen(false); mobileButtonRef.current?.focus(); }
+  }
+  function closeNavigation() { changeNavigation(false); }
+  function toggleGroup(group: string) {
+    const next = closedGroups.includes(group) ? closedGroups.filter(g => g !== group) : [...closedGroups, group];
+    setClosedGroups(next);
+    try { localStorage.setItem('affan-sidebar-closed-groups', JSON.stringify(next)); } catch {}
+  }
+  function saveScroll(top: number) {
+    try { localStorage.setItem('affan-nav-scroll', String(top)); } catch {}
   }
 
   useEffect(() => {
@@ -150,20 +170,15 @@ export function Shell({
     syncViewport();
     media.addEventListener('change', syncViewport);
     sidebarRef.current?.querySelector<HTMLElement>('button')?.focus();
-    function outside(event: PointerEvent) {
-      if (!sidebarRef.current?.contains(event.target as Node) && !mobileButtonRef.current?.contains(event.target as Node)) closeNavigation();
-    }
     function keyboard(event: KeyboardEvent) {
-      if (event.key === 'Escape') { event.preventDefault(); closeNavigation(); return; }
       if (event.key !== 'Tab' || !media.matches) return;
       const elements = [mobileButtonRef.current, ...Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a, button:not([disabled])') || [])].filter((el): el is HTMLElement => !!el && !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
       const first = elements[0], last = elements[elements.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
-    document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', keyboard);
-    return () => { document.body.style.overflow = previous; media.removeEventListener('change', syncViewport); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', keyboard); };
+    return () => { document.body.style.overflow = previous; media.removeEventListener('change', syncViewport); document.removeEventListener('keydown', keyboard); };
   }, [open]);
   async function logout() {
     const r = await fetch('/api/auth', {
@@ -179,7 +194,7 @@ export function Shell({
   return (
     <Tooltip.Provider delayDuration={200}>
       <div className={`workspace demand-navigation ${open ? 'navigation-open' : ''}`}>
-        <aside ref={sidebarRef} id="admin-sidebar" className="sidebar premium-sidebar" inert={!open} aria-hidden={!open} onClick={event => { if ((event.target as HTMLElement).closest('a')) closeNavigation(); }} aria-label="Administration sidebar">
+        <aside ref={sidebarRef} id="admin-sidebar" className="sidebar premium-sidebar" inert={!open} aria-hidden={!open} aria-label="Administration sidebar">
           <div className="brand-header">
             <Link href="/dashboard" className="brand" aria-label="Affan Boutique dashboard">
               <div className="brand-image"><img src="/brand/logo.png" alt="Affan Boutique ? A Group of Junaid Fabrics" /></div>
@@ -191,10 +206,10 @@ export function Shell({
             <Store size={20} />
             <div>Affan Boutique<small>Store management</small></div>
           </div>
-          <nav ref={navRef} aria-label="Main navigation" onScroll={e => sessionStorage.setItem('affan-nav-scroll', String(e.currentTarget.scrollTop))}>
+          <nav ref={navRef} aria-label="Main navigation" onScroll={e => saveScroll(e.currentTarget.scrollTop)}>
             {groups.filter(group => nav.some(n => n.group === group)).map((group) => (
               <div className="nav-group" key={group}>
-                <button className="nav-group-toggle" aria-expanded={!closedGroups.includes(group)} aria-controls={`group-${group.replaceAll(' ', '-')}`} onClick={() => setClosedGroups(previous => previous.includes(group) ? previous.filter(g => g !== group) : [...previous, group])}>
+                <button className="nav-group-toggle" aria-expanded={!closedGroups.includes(group)} aria-controls={`group-${group.replaceAll(' ', '-')}`} onClick={() => toggleGroup(group)}>
                   <span>{group}</span><ChevronDown size={13} className={closedGroups.includes(group) ? 'group-closed' : ''} />
                 </button>
                 <div id={`group-${group.replaceAll(' ', '-')}`} inert={closedGroups.includes(group)} className={`nav-group-items ${closedGroups.includes(group) ? 'is-closed' : ''}`}><div>
@@ -206,7 +221,6 @@ export function Shell({
                       <Tooltip.Root key={n.key}>
                         <Tooltip.Trigger asChild>
                           <Link
-                            onClick={closeNavigation}
                             className={isActive(n.key) ? 'nav-link selected' : 'nav-link'}
                             href={`/${n.key}`}
                             aria-current={isActive(n.key) ? 'page' : undefined}
@@ -242,10 +256,10 @@ export function Shell({
 
           </div>
         </aside>
-        <button className="navigation-backdrop" aria-label="Close navigation backdrop" tabIndex={-1} aria-hidden={!open} onClick={closeNavigation} />
+        <div className="navigation-backdrop" aria-hidden="true" />
         <div className="main-shell">
           <header className="topbar">
-            <button ref={mobileButtonRef} className="icon-button navigation-toggle" aria-controls="admin-sidebar" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
+            <button ref={mobileButtonRef} className="icon-button navigation-toggle" aria-controls="admin-sidebar" aria-expanded={open} onClick={() => changeNavigation(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
               <span className={`hamburger-lines ${open ? 'is-open' : ''}`} aria-hidden="true"><span/><span/><span/></span>
             </button>
             <div className="breadcrumbs">
