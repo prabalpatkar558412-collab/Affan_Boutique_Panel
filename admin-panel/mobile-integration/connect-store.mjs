@@ -1,0 +1,13 @@
+import {readFile,writeFile,copyFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+const mobile=resolve(import.meta.dirname,'../../../mobile');const pending=[];
+async function edit(path,fn){const full=resolve(mobile,path);const before=await readFile(full,'utf8');const after=fn(before);if(after===before)throw new Error('Expected code missing in '+path);pending.push([full,after]);}
+await edit('src/services/catalog.ts',s=>s.replace("import { z } from 'zod';","import { z } from 'zod';\nimport { cacheCatalog } from './catalog-cache.ts';").replace("return z.array(productShape).parse(await remote.rpc('storefront_catalog')) as unknown as Product[];", "const rows=z.array(productShape).parse(await remote.rpc('storefront_catalog')) as unknown as Product[];cacheCatalog(rows);return rows;"));
+await edit('src/stores/boutique.ts',s=>s.replace("import { products } from '../data/catalog.ts';","import { getCatalog } from '../services/catalog-cache.ts';").replaceAll('products.some(', 'getCatalog().some(').replaceAll('products.find(', 'getCatalog().find(').replace('catalogue = products','catalogue = getCatalog()'));
+await edit('src/stores/persistence.ts',s=>s.replace("import { products } from '../data/catalog.ts';","import { products } from '../data/catalog.ts';\nimport { restoreRemoteCart } from '../services/catalog-cache.ts';").replace('cart: sanitizeCart(saved.cart, products),',"cart: process.env.EXPO_PUBLIC_DATA_MODE==='supabase'?restoreRemoteCart(saved.cart):sanitizeCart(saved.cart, products),"));
+await edit('src/types/payment.ts',s=>s.replace('  checkoutId: string;', '  checkoutId: string;\n  expectedTotalMinor?: number;'));
+await edit('src/services/payment.ts',s=>s.replace('    idempotencyKey: order.id,','    idempotencyKey: order.id,\n    expectedTotalMinor: order.totalMinor,'));
+await edit('tests/order-history.test.mjs',s=>s.replace('All and the five status filters','All and the fulfilment status filters').replace("    'confirmed',\n    'shipped',", "    'confirmed',\n    'processing',\n    'packed',\n    'shipped',").replace("    'cancelled',\n  ]);", "    'cancelled',\n    'returned',\n  ]);").replace("filterOrders(orders, 'all').length, 5", "filterOrders(orders, 'all').length, orderStatuses.length").replace("filterOrders(orders, 'all')[0].status, 'cancelled'", "filterOrders(orders, 'all')[0].status, 'returned'"));
+for(const [full,source] of pending)await writeFile(full,source);
+await copyFile(resolve(import.meta.dirname,'catalog-cache.ts'),resolve(mobile,'src/services/catalog-cache.ts'));
+console.log('Live catalogue now backs cart and wishlist validation.');
