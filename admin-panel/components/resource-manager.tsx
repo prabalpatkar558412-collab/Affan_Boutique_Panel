@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Plus, Search, Download, Upload, Trash2, Copy, Printer } from 'lucide-react';
@@ -34,6 +34,14 @@ export function ResourceManager({
     [selection, setSelection] = useState<RecordRow[]>([]),
     [page, setPage] = useState(0),
     [extra, setExtra] = useState<RecordRow[]>([]);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const frame = requestAnimationFrame(() => {
+    if (query.get('create') === '1' && connected && !resource.readOnly) setOpen(true);
+    if (query.get('status')) setFilter(query.get('status')!);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [connected, resource.readOnly]);
   const file = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const all = [...rows, ...extra];

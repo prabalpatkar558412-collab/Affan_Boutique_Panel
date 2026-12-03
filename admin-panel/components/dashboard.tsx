@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { motion, useReducedMotion, animate } from 'motion/react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -29,7 +30,7 @@ import {
   CheckCheck,
   X,
   Boxes,
-  Info,
+  Info, TicketPercent, Image as ImageIcon, FileChartColumn, Warehouse, Activity, BarChart3,
 } from 'lucide-react';
 import type { RecordRow } from '@/lib/domain';
 import { money, csv } from '@/lib/domain';
@@ -55,6 +56,9 @@ export function Dashboard({
   error?: string;
   access: string[];
 }) {
+  const router = useRouter();
+  const reduced = useReducedMotion();
+  const [granularity, setGranularity] = useState('daily');
   const [range, setRange] = useState('30'),
     [start, setStart] = useState(''),
     [end, setEnd] = useState('');
@@ -122,21 +126,46 @@ export function Dashboard({
       note: 'Across your catalogue',
     },
   ];
-  const chart = Object.entries(
-    paid.reduce(
-      (acc, o) => {
-        const day = o.created_at.slice(0, 10);
-        acc[day] = (acc[day] || 0) + Number(o.data.total_minor) / 100;
-        return acc;
-      },
-      {} as Record<string, number>,
-    ),
-  )
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, revenue]) => ({
-      date: new Date(date).toLocaleDateString('en-PK', { day: 'numeric', month: 'short' }),
-      revenue,
-    }));
+  const previousOrders = orders.filter(o => {
+    const time = new Date(o.created_at).getTime();
+    return time >= bounds.lower.getTime() - duration - 1 && time < bounds.lower.getTime();
+  });
+  const dayKey = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(time));
+  const bucket = (time: number) => {
+    const key = dayKey(time);
+    if (granularity === 'monthly') return key.slice(0, 7);
+    if (granularity === 'weekly') {
+      const date = new Date(`${key}T00:00:00+05:00`);
+      date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+      return dayKey(date.getTime());
+    }
+    return key;
+  };
+  const buckets = new Map<string, { date: string; revenue: number; previous: number }>();
+  if (connected && access.includes('orders')) {
+    for (let time = bounds.lower.getTime(), i = 0; time <= bounds.upper.getTime() && i < 3660; time += 86400000, i++) {
+      const key = bucket(time);
+      buckets.set(key, { date: key, revenue: 0, previous: 0 });
+    }
+    for (const order of paid) {
+      const key = bucket(new Date(order.created_at).getTime());
+      const point = buckets.get(key);
+      if (point) point.revenue += Number(order.data.total_minor || 0) / 100;
+    }
+    for (const order of previousOrders.filter(o => o.data.payment_status === 'paid' && !['cancelled', 'returned'].includes(String(o.data.status)))) {
+      const point = buckets.get(bucket(new Date(order.created_at).getTime() + duration + 1));
+      if (point) point.previous += Number(order.data.total_minor || 0) / 100;
+    }
+  }
+  const chart = [...buckets.values()];
+  const lowStock = inventory.filter(o => Number(o.data.stock) <= Number(o.data.threshold ?? 5));
+  const categories = new Map<string, number>();
+  for (const seller of bestSellers(filtered)) {
+    const product = products.find(p => p.id === seller.id);
+    const category = String(product?.data.category || 'Uncategorized');
+    categories.set(category, (categories.get(category) || 0) + seller.data.revenue_minor);
+  }
+  const recent = (rows: RecordRow[]) => [...rows].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0,5);
   const statuses = [
     'pending',
     'confirmed',
@@ -172,22 +201,22 @@ export function Dashboard({
     URL.revokeObjectURL(url);
   }
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
+    <motion.div className="premium-dashboard"
+      initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
       <div className="page-title">
         <div>
-          <p className="eyebrow">YOUR BOUTIQUE, AT A GLANCE</p>
-          <h1>Dashboard</h1>
+          <p className="eyebrow">COMMERCE WORKSPACE</p>
+          <h1>Dashboard Overview</h1>
           <p>Welcome back. Here’s what’s happening at Affan Boutique.</p>
         </div>
         <div className="page-actions">
           <Button variant="outline" onClick={download} disabled={!connected}>
             <Download size={16} /> Export report
           </Button>
-          <Link className="button primary" href="/products">
+          <Link className="button primary" href="/products?create=1">
             <Plus size={17} /> Add product
           </Link>
         </div>
@@ -233,18 +262,19 @@ export function Dashboard({
       )}
       <div className="stat-grid">
         {stats.map((s, i) => (
-          <div className="stat-card" key={s.label}>
+          <motion.div className={`stat-card ${i === 0 ? 'revenue-card' : ''}`} key={s.label} initial={reduced ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: i * 0.06 }}>
             <div className="stat-top">
               <span>{s.label}</span>
               <s.icon size={18} />
             </div>
-            <div className="stat-value">{s.value}</div>
+            <div className="stat-value"><CountValue value={s.value} /></div>
             <div className="stat-note">
               <span className="tiny-line" />
               {s.note}
             </div>
-            <div className={`stat-accent a${i}`} />
-          </div>
+            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <div className="kpi-comparison">{i === 0 ? `Previous period: ${money(previousRevenue)}${previousRevenue ? ` ? ${growth?.toFixed(1)}%` : ''}` : i === 1 ? `Previous period: ${previousOrders.length}` : 'Current catalogue / customer total'}</div>}
+            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <Sparkline rows={i < 2 ? filtered : i === 2 ? customers : products} revenue={i === 0} lower={bounds.lower.getTime()} upper={bounds.upper.getTime()} />}
+          </motion.div>
         ))}
       </div>
       {connected && access.includes('orders') && (
@@ -271,16 +301,14 @@ export function Dashboard({
         <section className="panel sales-panel">
           <div className="panel-heading">
             <div>
-              <h2>Sales performance</h2>
+              <h2>Revenue Performance</h2>
               <p>Your revenue story over time</p>
             </div>
-            <span className="legend">
-              <i /> Revenue <span>PKR</span>
-            </span>
+            <div className="chart-filters" aria-label="Revenue interval">{['daily','weekly','monthly'].map(value => <button key={value} aria-pressed={granularity === value} onClick={() => setGranularity(value)}>{value}</button>)}</div>
           </div>
           <div className="chart-summary">
             <strong>{connected ? money(revenue) : '—'}</strong>
-            <span>Total revenue in selected period</span>
+            <span>Current period ? PKR<br />Previous: {connected && access.includes('orders') ? money(previousRevenue) : 'Unavailable'}</span>
           </div>
           <div className="chart-area">
             {chart.length ? (
@@ -288,18 +316,19 @@ export function Dashboard({
                 <AreaChart data={chart}>
                   <defs>
                     <linearGradient id="revenue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#c5a059" stopOpacity={0.18} />
-                      <stop offset="100%" stopColor="#c5a059" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#0d1b33" stopOpacity={0.18} />
+                      <stop offset="100%" stopColor="#0d1b33" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#eee9e0" />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} fontSize={12} />
-                  <YAxis tickLine={false} axisLine={false} fontSize={12} />
+                  <XAxis dataKey="date" tickLine={false} axisLine={false} fontSize={12} minTickGap={28} tickFormatter={v => String(v).slice(5)} />
+                  <YAxis tickLine={false} axisLine={false} fontSize={12} width={65} tickFormatter={v => `? ${Number(v) >= 1000 ? `${Number(v)/1000}k` : v}`} />
                   <Tooltip formatter={(v) => money(Number(v) * 100)} />
-                  <Area
+                  <Area dataKey="previous" name="Previous period" stroke="#c5a059" fill="transparent" strokeDasharray="5 4" animationDuration={400} isAnimationActive={!reduced} />
+                  <Area animationDuration={450} isAnimationActive={!reduced}
                     type="monotone"
                     dataKey="revenue"
-                    stroke="#bd9651"
+                    stroke="#0d1b33"
                     strokeWidth={2}
                     fill="url(#revenue)"
                   />
@@ -348,7 +377,7 @@ export function Dashboard({
                     innerRadius={65}
                     outerRadius={85}
                     dataKey="value"
-                    stroke="none"
+                    stroke="none" animationDuration={400} isAnimationActive={!reduced} onClick={s => { router.push(`/orders?status=${encodeURIComponent(String(s.name))}`); }}
                   >
                     {statuses.map((s, i) => (
                       <Cell key={s.name} fill={colors[i]} />
@@ -366,17 +395,8 @@ export function Dashboard({
             </div>
           </div>
           <div className="status-list">
-            {['pending', 'delivered', 'cancelled'].map((s, i) => (
-              <div key={s}>
-                <span>
-                  <i style={{ background: colors[i === 1 ? 5 : i === 2 ? 6 : 0] }} />
-                  {s === 'delivered' ? 'Completed' : s[0].toUpperCase() + s.slice(1)}
-                </span>
-                <strong>
-                  {connected ? filtered.filter((o) => o.data.status === s).length : '—'}
-                </strong>
-              </div>
-            ))}
+            {statuses.map((s, i) => <Link className="order-status-link" key={s.name} href={`/orders?status=${s.name}`}><span><i style={{background:colors[i]}} />{s.name}</span><strong>{s.value} <small>{Math.round(s.value / filtered.length * 100)}%</small></strong></Link>)}
+            {!statuses.length && <p className="muted">{connected ? 'No orders in this period' : 'Order statuses appear after connection'}</p>}
           </div>
         </section>
       </div>
@@ -431,7 +451,7 @@ export function Dashboard({
           </Link>
         </div>
         <DataTable
-          rows={filtered.slice(0, 5)}
+          rows={recent(filtered)}
           columns={['number', 'customer_name', 'total_minor', 'status', 'payment_status']}
           emptyTitle="Every order begins a new story"
           emptyText={
@@ -459,43 +479,38 @@ export function Dashboard({
             emptyText="Best sellers are calculated from actual order items."
           />
         </section>
-        <section className="brand-note">
-          <span className="eyebrow">THE AFFAN STANDARD</span>
-          <h2>
-            Timeless elegance.
-            <br />
-            Thoughtfully managed.
-          </h2>
-          <p>
-            Your collections, your customers, your story.
-            <br />
-            All in one considered workspace.
-          </p>
-          <Link href="/homepage">
-            Curate your storefront <ArrowUpRight size={16} />
-          </Link>
-          <div className="arch-outline" />
-        </section>
+        <section className="panel quick-actions"><div className="panel-heading"><div><h2>Quick Actions</h2><p>Keep your store moving</p></div></div><div className="action-grid">{[
+          {label:'Add Product',href:'/products?create=1',icon:Plus}, {label:'Manage Orders',href:'/orders',icon:ShoppingBag}, {label:'Update Inventory',href:'/inventory',icon:Warehouse}, {label:'Create Discount',href:'/coupons?create=1',icon:TicketPercent}, {label:'Publish Banner',href:'/hero_banners?create=1',icon:ImageIcon}, {label:'View Reports',href:'/reports',icon:FileChartColumn}
+        ].map(action => <Link key={action.label} href={action.href}><action.icon size={20}/>{action.label}</Link>)}</div></section>
       </div>
-      {activity.length > 0 && (
-        <section className="panel">
-          <div className="panel-heading">
-            <h2>Recent activity</h2>
-          </div>
-          <DataTable
-            rows={activity.slice(0, 5)}
-            columns={['actor', 'resource', 'action', 'created_at']}
-          />
-        </section>
-      )}
+      <div className="dashboard-detail-grid">
+        <section className="panel"><div className="panel-heading"><h2>Category Performance</h2><BarChart3 size={20}/></div>{categories.size ? <div className="category-list">{[...categories].map(([name,value]) => <div key={name}><span>{name}</span><strong>{money(value)}</strong><progress value={value} max={Math.max(...categories.values(),1)}/></div>)}</div> : <Empty icon={BarChart3} text={connected ? 'Category sales will appear with paid orders.' : 'Connect your store to compare category sales.'}/>}</section>
+        <section className="panel"><div className="panel-heading"><h2>Low Stock Alerts</h2><Link href="/inventory">Inventory</Link></div><DataTable rows={lowStock.slice(0,5)} columns={['sku','stock','threshold']} emptyTitle={connected ? 'No low stock alerts' : 'Inventory unavailable'} emptyText={connected ? 'Stock alerts appear when variants reach their threshold.' : 'Connect your store to monitor stock levels.'}/></section>
+        <section className="panel"><div className="panel-heading"><h2>Recent Customers</h2><Link href="/customers">Customers</Link></div><DataTable rows={recent(customers)} columns={['name','email']} emptyTitle={connected ? 'No customers yet' : 'Customers unavailable'} emptyText="Registered customers will appear here."/></section>
+        <section className="panel"><div className="panel-heading"><h2>Recent Activity</h2><Activity size={20}/></div><DataTable rows={recent(activity)} columns={['actor','resource','action']} emptyTitle="No activity to display" emptyText={connected ? 'Store changes will appear here.' : 'Connect your store to view its activity.'}/></section>
+      </div>
     </motion.div>
   );
 }
-function ChartEmpty() {
-  return (
-    <svg width="64" height="35" viewBox="0 0 64 35" fill="none" aria-hidden="true">
-      <path d="M2 30L16 21L28 25L42 8L52 13L62 2" stroke="#c5a059" strokeWidth="2" />
-      <path d="M51 2H62V13" stroke="#c5a059" strokeWidth="2" />
-    </svg>
-  );
+function ChartEmpty() { return <BarChart3 size={34} strokeWidth={1.5} />; }
+function Empty({icon: Icon, text}: {icon: typeof BarChart3; text: string}) { return <div className="dashboard-empty"><Icon size={28}/><p>{text}</p></div>; }
+function CountValue({value}: {value: string}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const number = Number(value.replace(/[^0-9.]/g,''));
+    if (reduced || !/[0-9]/.test(value)) return;
+    const currency = value.includes('PKR') || value.includes('Rs') || value.includes('?');
+    const controls = animate(0, number, { duration: .45, onUpdate: current => { if(ref.current) ref.current.textContent = currency ? money(Math.round(current * 100)) : Math.round(current).toLocaleString(); }, onComplete: () => { if(ref.current) ref.current.textContent = value; } });
+    return () => controls.stop();
+  },[value,reduced]);
+  return <span ref={ref}>{value}</span>;
+}
+function Sparkline({rows,revenue,lower,upper}: {rows:RecordRow[];revenue:boolean;lower:number;upper:number}) {
+  const values = Array.from({length:14},(_,i) => {
+    const from = lower + (upper-lower)*i/14, to = lower+(upper-lower)*(i+1)/14;
+    const part = rows.filter(r => new Date(r.created_at).getTime() >= from && new Date(r.created_at).getTime() <= to);
+    return {value:revenue ? revenueOf(part)/100 : part.length};
+  });
+  return <div className="kpi-spark" aria-label="Trend from actual records"><ResponsiveContainer width="100%" height={34}><AreaChart data={values}><Area dataKey="value" stroke="currentColor" fill="currentColor" fillOpacity={.08} strokeWidth={1.5} isAnimationActive={false}/></AreaChart></ResponsiveContainer></div>;
 }

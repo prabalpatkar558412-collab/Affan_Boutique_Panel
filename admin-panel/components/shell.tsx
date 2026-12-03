@@ -79,8 +79,7 @@ export function Shell({
 }) {
   const path = usePathname(),
     router = useRouter();
-  const [collapsed, setCollapsed] = useState(false),
-    [mobile, setMobile] = useState(false),
+  const [open, setOpen] = useState(false),
     [search, setSearch] = useState(''),
     [notifications, setNotifications] = useState(false),
     [profile, setProfile] = useState(false);
@@ -95,11 +94,13 @@ export function Shell({
   const sidebarRef = useRef<HTMLElement>(null);
   const reducedMotion = useReducedMotion();
   useEffect(() => {
-    const stored = localStorage.getItem('affan-sidebar-collapsed');
-    const frame = requestAnimationFrame(() => setCollapsed(stored === null ? window.matchMedia('(min-width: 561px) and (max-width: 1100px)').matches : stored === 'true'));
     if (navRef.current) navRef.current.scrollTop = Number(sessionStorage.getItem('affan-nav-scroll') || 0);
-    return () => cancelAnimationFrame(frame);
   }, []);
+  function closeNavigation() {
+    setOpen(false);
+    setAccountOpen(false);
+    mobileButtonRef.current?.focus();
+  }
 
   useEffect(() => {
     function dismiss(event: MouseEvent) {
@@ -145,21 +146,28 @@ export function Shell({
     'Administration',
   ];
   useEffect(() => {
-    if (!mobile) return;
+    if (!open) return;
+    const media = window.matchMedia('(max-width: 1024px)');
     const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    sidebarRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    function syncViewport() { document.body.style.overflow = media.matches ? 'hidden' : previous; }
+    syncViewport();
+    media.addEventListener('change', syncViewport);
+    sidebarRef.current?.querySelector<HTMLElement>('button')?.focus();
+    function outside(event: PointerEvent) {
+      if (!sidebarRef.current?.contains(event.target as Node) && !mobileButtonRef.current?.contains(event.target as Node)) closeNavigation();
+    }
     function keyboard(event: KeyboardEvent) {
-      if (event.key === 'Escape') { setMobile(false); mobileButtonRef.current?.focus(); }
-      if (event.key !== 'Tab') return;
-      const elements = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a, button:not([disabled])') || []).filter(el => el.getClientRects().length);
+      if (event.key === 'Escape') { event.preventDefault(); closeNavigation(); return; }
+      if (event.key !== 'Tab' || !media.matches) return;
+      const elements = [mobileButtonRef.current, ...Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a, button:not([disabled])') || [])].filter((el): el is HTMLElement => !!el && !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
       const first = elements[0], last = elements[elements.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
+    document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', keyboard);
-    return () => { document.body.style.overflow = previous; document.removeEventListener('keydown', keyboard); };
-  }, [mobile]);
+    return () => { document.body.style.overflow = previous; media.removeEventListener('change', syncViewport); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', keyboard); };
+  }, [open]);
   async function logout() {
     const r = await fetch('/api/auth', {
       method: 'POST',
@@ -173,14 +181,14 @@ export function Shell({
   }
   return (
     <Tooltip.Provider delayDuration={200}>
-      <div className={`workspace ${collapsed ? 'collapsed' : ''}`}>
-        <aside ref={sidebarRef} id="admin-sidebar" className={`sidebar premium-sidebar ${mobile ? 'mobile-open' : ''}`} aria-label="Administration sidebar">
+      <div className={`workspace demand-navigation ${open ? 'navigation-open' : ''}`}>
+        <aside ref={sidebarRef} id="admin-sidebar" className="sidebar premium-sidebar" inert={!open} aria-hidden={!open} onClick={event => { if ((event.target as HTMLElement).closest('a')) closeNavigation(); }} aria-label="Administration sidebar">
           <div className="brand-header">
             <Link href="/dashboard" className="brand" aria-label="Affan Boutique dashboard">
               <div className="brand-image"><img src="/brand/logo.png" alt="Affan Boutique ? A Group of Junaid Fabrics" /></div>
               <span>SUPER ADMIN PORTAL</span>
             </Link>
-            <button className="drawer-close" aria-label="Close navigation" onClick={() => { setMobile(false); mobileButtonRef.current?.focus(); }}><X size={20} /></button>
+            <button className="drawer-close" aria-label="Close navigation" onClick={closeNavigation}><X size={20} /></button>
           </div>
           <div className="workspace-label" title="Affan Boutique ? Store management">
             <Store size={20} />
@@ -189,10 +197,10 @@ export function Shell({
           <nav ref={navRef} aria-label="Main navigation" onScroll={e => sessionStorage.setItem('affan-nav-scroll', String(e.currentTarget.scrollTop))}>
             {groups.filter(group => nav.some(n => n.group === group)).map((group) => (
               <div className="nav-group" key={group}>
-                <button className="nav-group-toggle" aria-expanded={collapsed || !closedGroups.includes(group)} aria-controls={`group-${group.replaceAll(' ', '-')}`} onClick={() => setClosedGroups(previous => previous.includes(group) ? previous.filter(g => g !== group) : [...previous, group])}>
+                <button className="nav-group-toggle" aria-expanded={!closedGroups.includes(group)} aria-controls={`group-${group.replaceAll(' ', '-')}`} onClick={() => setClosedGroups(previous => previous.includes(group) ? previous.filter(g => g !== group) : [...previous, group])}>
                   <span>{group}</span><ChevronDown size={13} className={closedGroups.includes(group) ? 'group-closed' : ''} />
                 </button>
-                <div id={`group-${group.replaceAll(' ', '-')}`} className={`nav-group-items ${!collapsed && closedGroups.includes(group) ? 'is-closed' : ''}`}><div>
+                <div id={`group-${group.replaceAll(' ', '-')}`} className={`nav-group-items ${closedGroups.includes(group) ? 'is-closed' : ''}`}><div>
                 {nav
                   .filter((n) => n.group === group)
                   .map((n) => {
@@ -201,7 +209,7 @@ export function Shell({
                       <Tooltip.Root key={n.key}>
                         <Tooltip.Trigger asChild>
                           <Link
-                            onClick={() => setMobile(false)}
+                            onClick={closeNavigation}
                             className={isActive(n.key) ? 'nav-link selected' : 'nav-link'}
                             href={`/${n.key}`}
                             aria-current={isActive(n.key) ? 'page' : undefined}
@@ -211,7 +219,7 @@ export function Shell({
                             {isActive(n.key) && <motion.i className="active-marker" layoutId="sidebar-active" transition={{ duration: reducedMotion ? 0 : 0.22 }} />}
                           </Link>
                         </Tooltip.Trigger>
-                        {collapsed && (
+                        {false && (
                           <Tooltip.Portal>
                             <Tooltip.Content className="tooltip" side="right">
                               {n.title}
@@ -240,32 +248,21 @@ export function Shell({
                 {user ? <><Link href="/login?reset=1" onClick={() => setAccountOpen(false)}><UserRound size={16} />Profile settings</Link><Link href="/login?reset=1" onClick={() => setAccountOpen(false)}><Settings size={16} />Account settings</Link><button onClick={logout}><LogOut size={16} />Logout</button></> : <Link href="/setup"><Database size={16} />Connection setup</Link>}
               </div>}
             </div>
-            <button className="collapse-toggle" onClick={() => { setCollapsed(!collapsed); localStorage.setItem('affan-sidebar-collapsed', String(!collapsed)); }} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}<span>Collapse sidebar</span>
-            </button>
+            <button className="collapse-toggle" onClick={closeNavigation} aria-label="Close sidebar"><PanelLeftClose size={18}/><span>Close sidebar</span></button>
           </div>
         </aside>
-        {mobile && (
-          <button
-            className="mobile-shade"
-            aria-label="Close navigation"
-            onClick={() => setMobile(false)}
-          />
-        )}
+        <button className="navigation-backdrop" aria-label="Close navigation backdrop" tabIndex={-1} aria-hidden={!open} onClick={closeNavigation} />
         <div className="main-shell">
           <header className="topbar">
-            <button
-              ref={mobileButtonRef} className="icon-button mobile-toggle" aria-controls="admin-sidebar" aria-expanded={mobile}
-              onClick={() => setMobile(!mobile)}
-              aria-label="Open navigation"
-            >
-              <Menu />
+            <button ref={mobileButtonRef} className="icon-button navigation-toggle" aria-controls="admin-sidebar" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
+              <span className={`navigation-icon ${open ? 'is-open' : ''}`}><Menu size={22}/><X size={22}/></span>
+              <PanelLeftOpen className="sr-only" aria-hidden="true"/>
             </button>
             <div className="breadcrumbs">
               Workspace <span>/</span>
               <strong>{current}</strong>
             </div>
-            <div className="top-actions">
+            <div className="top-actions"><Link className={`header-health ${health.verified ? 'verified' : ''}`} href="/setup" title={health.message}><Database size={16}/><span>{connectionLabel}</span></Link>
               <div className="global-search">
                 <Search size={16} />
                 <input
@@ -353,11 +350,11 @@ export function Shell({
           </header>
           {!connected && (
             <div className="connection-strip">
-              <span className="connection-dot" />
-              <strong>Store setup</strong>
-              <span>Business data will appear when your Supabase project is connected.</span>
-              <Link href="/setup">
-                View setup <ExternalLink size={12} />
+              <Database size={16} />
+              <strong>Connection required</strong>
+              <span>{health.message}</span>
+              <button className="connection-retry" onClick={retryConnection} disabled={checking}><RefreshCw size={14}/>{checking ? 'Checking?' : 'Retry'}</button><Link href="/setup">
+                Connect Store <ExternalLink size={14} />
               </Link>
             </div>
           )}
