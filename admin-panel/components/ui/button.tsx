@@ -5,7 +5,7 @@ export function Button({
   variant = 'primary',
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'outline' | 'ghost' | 'danger';
+  variant?: 'primary' | 'outline' | 'ghost' | 'danger' | 'gold';
 }) {
   return <button className={twMerge(clsx('button', variant, className))} {...props} />;
 }

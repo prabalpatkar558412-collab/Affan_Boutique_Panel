@@ -55,6 +55,7 @@ export const money = (minor: unknown) =>
   new Intl.NumberFormat('en-PK', {
     style: 'currency',
     currency: 'PKR',
+    currencyDisplay: 'code',
     maximumFractionDigits: 0,
   }).format(Number(minor || 0) / 100);
 export function csv(rows: Record<string, unknown>[]) {

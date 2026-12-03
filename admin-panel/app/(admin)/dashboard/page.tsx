@@ -1,3 +1,4 @@
+import { demoEnabled, demoRecords } from '@/lib/demo';
 import { identity, backend } from '@/lib/supabase';
 import { connectionStatus } from '@/lib/connection';
 import { readAll } from '@/lib/queries';
@@ -5,7 +6,9 @@ import { allowed, type RecordRow } from '@/lib/domain';
 import { Dashboard } from '@/components/dashboard';
 export default async function Page() {
   const connected = (await connectionStatus()).verified;
+  const demo = demoEnabled(process.env) && !connected;
   const result: Record<string, RecordRow[]> = {};
+  if (demo) Object.assign(result, demoRecords());
   let error = '';
   if (connected) {
     const user = await identity();
@@ -21,7 +24,9 @@ export default async function Page() {
   }
   return (
     <Dashboard
-      connected={connected && !error}
+      connected={(connected || demo) && !error}
+      demo={demo}
+      refreshedAt={connected && !error ? new Date().toISOString() : undefined}
       access={Object.keys(result)}
       orders={result.orders || []}
       products={result.products || []}

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef, useTransition } from 'react';
 import { motion, useReducedMotion, animate } from 'motion/react';
 import {
   ResponsiveContainer,
@@ -28,9 +28,8 @@ import {
   ArrowUpRight,
   Clock,
   CheckCheck,
-  X,
-  Boxes,
   Info, TicketPercent, Image as ImageIcon, FileChartColumn, Warehouse, Activity, BarChart3,
+  Database, KeyRound, RefreshCw, ShieldCheck, TriangleAlert,
 } from 'lucide-react';
 import type { RecordRow } from '@/lib/domain';
 import { money, csv } from '@/lib/domain';
@@ -46,6 +45,8 @@ export function Dashboard({
   connected,
   error,
   access,
+  demo = false,
+  refreshedAt,
 }: {
   orders: RecordRow[];
   products: RecordRow[];
@@ -53,10 +54,16 @@ export function Dashboard({
   inventory: RecordRow[];
   activity: RecordRow[];
   connected: boolean;
+  demo?: boolean;
+  refreshedAt?: string;
   error?: string;
   access: string[];
 }) {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const refreshLock = useRef(false);
+  useEffect(() => { if (!refreshing) refreshLock.current = false; }, [refreshing]);
+  function refresh() { if (refreshLock.current) return; refreshLock.current = true; startRefresh(() => router.refresh()); }
   const reduced = useReducedMotion();
   const [granularity, setGranularity] = useState('daily');
   const [range, setRange] = useState('30'),
@@ -196,7 +203,7 @@ export function Dashboard({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'affan-orders.csv';
+    a.download = demo ? 'affan-DEMO-orders.csv' : 'affan-orders.csv';
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -206,26 +213,26 @@ export function Dashboard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
+      {demo && <div className="demo-indicator" role="status" title="Read-only development preview. Sample records are isolated; no database writes."><Database size={16}/>Demo Mode ? Sample Data</div>}
       <div className="page-title">
         <div>
-          <p className="eyebrow">COMMERCE WORKSPACE</p>
+          
           <h1>Dashboard Overview</h1>
           <p>Welcome back. Here’s what’s happening at Affan Boutique.</p>
         </div>
         <div className="page-actions">
-          <Button variant="outline" onClick={download} disabled={!connected}>
-            <Download size={16} /> Export report
-          </Button>
+          <Button variant="outline" onClick={refresh} disabled={refreshing}><RefreshCw size={16} className={refreshing ? 'refresh-spinning' : ''}/>{refreshing ? 'Refreshing...' : 'Refresh'}</Button>
+          <span title={!connected ? 'Connect your store or enable development demo mode to export.' : 'Export orders in the selected reporting period'}><Button variant="outline" onClick={download} disabled={!connected || !access.includes('orders')}><Download size={16}/>Export Report</Button></span>
+          <details className="dashboard-quick-menu"><summary>Quick Actions <ChevronDown size={16}/></summary><div>{[
+            {label:'Add Product',href:'/products?create=1',icon:Plus},{label:'Create Category',href:'/categories?create=1',icon:Package},{label:'Manage Orders',href:'/orders',icon:ShoppingBag},{label:'Update Inventory',href:'/inventory',icon:Warehouse},{label:'Create Coupon',href:'/coupons?create=1',icon:TicketPercent},{label:'Publish Banner',href:'/hero_banners?create=1',icon:ImageIcon},{label:'View Reports',href:'/reports',icon:FileChartColumn}
+          ].map(a=><Link key={a.label} href={a.href} onClick={e=>e.currentTarget.closest('details')?.removeAttribute('open')}><a.icon size={18}/>{a.label}</Link>)}</div></details>
           <Link className="button primary" href="/products?create=1">
             <Plus size={17} /> Add product
           </Link>
         </div>
       </div>
-      {error && (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
-      )}
+      {refreshedAt && !demo && <p className="refresh-time">Last successful data refresh: <time dateTime={refreshedAt}>{new Date(refreshedAt).toLocaleString('en-PK')}</time></p>}
+      {!connected ? <SetupCard error={error} /> : <>
       <div className="dashboard-toolbar">
         <div className="section-tabs">
           <span className="active">Store overview</span>
@@ -268,35 +275,16 @@ export function Dashboard({
               <s.icon size={18} />
             </div>
             <div className="stat-value"><CountValue value={s.value} /></div>
-            <div className="stat-note">
+<div className="stat-note">
               <span className="tiny-line" />
               {s.note}
             </div>
-            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <div className="kpi-comparison">{i === 0 ? `Previous period: ${money(previousRevenue)}${previousRevenue ? ` ? ${growth?.toFixed(1)}%` : ''}` : i === 1 ? `Previous period: ${previousOrders.length}` : 'Current catalogue / customer total'}</div>}
+            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <div className="kpi-comparison">{i === 0 ? `Previous period: ${money(previousRevenue)}${previousRevenue && growth !== null ? ` · ${growth >= 0 ? '▲' : '▼'} ${Math.abs(growth).toFixed(1)}%` : ' / Growth N/A'}` : i === 1 ? `Previous period: ${previousOrders.length}` : 'Previous period: N/A'}</div>}
             {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <Sparkline rows={i < 2 ? filtered : i === 2 ? customers : products} revenue={i === 0} lower={bounds.lower.getTime()} upper={bounds.upper.getTime()} />}
+                        <Link className="kpi-navigation" href={['/reports','/orders','/customers','/products'][i]}>View {i === 0 ? 'report' : s.label.replace('Total ','')}<ArrowUpRight size={14}/></Link>
           </motion.div>
         ))}
       </div>
-      {connected && access.includes('orders') && (
-        <div className="operations-strip">
-          <div className="metric-detail">
-            <span>Average paid order</span>
-            <strong>{money(paid.length ? Math.round(revenue / paid.length) : 0)}</strong>
-          </div>
-          <div className="metric-detail">
-            <span>Revenue growth</span>
-            <strong>{growth === null ? 'No prior revenue' : `${growth.toFixed(1)}%`}</strong>
-          </div>
-          <div className="metric-detail">
-            <span>Cancelled orders</span>
-            <strong>{filtered.filter((o) => o.data.status === 'cancelled').length}</strong>
-          </div>
-          <div className="metric-detail">
-            <span>Previous period revenue</span>
-            <strong>{money(previousRevenue)}</strong>
-          </div>
-        </div>
-      )}
       <div className="chart-grid">
         <section className="panel sales-panel">
           <div className="panel-heading">
@@ -308,7 +296,7 @@ export function Dashboard({
           </div>
           <div className="chart-summary">
             <strong>{connected ? money(revenue) : '—'}</strong>
-            <span>Current period ? PKR<br />Previous: {connected && access.includes('orders') ? money(previousRevenue) : 'Unavailable'}</span>
+            <span>Current period · Avg paid order {money(paid.length ? Math.round(revenue / paid.length) : 0)}<br />Previous: {access.includes('orders') ? money(previousRevenue) : 'Unavailable'}</span>
           </div>
           <div className="chart-area">
             {chart.length ? (
@@ -322,7 +310,7 @@ export function Dashboard({
                   </defs>
                   <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#eee9e0" />
                   <XAxis dataKey="date" tickLine={false} axisLine={false} fontSize={12} minTickGap={28} tickFormatter={v => String(v).slice(5)} />
-                  <YAxis tickLine={false} axisLine={false} fontSize={12} width={65} tickFormatter={v => `? ${Number(v) >= 1000 ? `${Number(v)/1000}k` : v}`} />
+                  <YAxis tickLine={false} axisLine={false} fontSize={12} width={65} tickFormatter={v => `PKR ${Number(v) >= 1000 ? `${Number(v)/1000}k` : v}`} />
                   <Tooltip formatter={(v) => money(Number(v) * 100)} />
                   <Area dataKey="previous" name="Previous period" stroke="#c5a059" fill="transparent" strokeDasharray="5 4" animationDuration={400} isAnimationActive={!reduced} />
                   <Area animationDuration={450} isAnimationActive={!reduced}
@@ -400,75 +388,63 @@ export function Dashboard({
           </div>
         </section>
       </div>
-      <div className="operations-strip">
+      <div className="operations-strip attention-strip" aria-label="Orders that need attention">
         {[
-          {
-            label: 'Pending orders',
-            icon: Clock,
-            value: filtered.filter((o) => o.data.status === 'pending').length,
-            href: '/orders',
-          },
-          {
-            label: 'Completed orders',
-            icon: CheckCheck,
-            value: filtered.filter((o) => o.data.status === 'delivered').length,
-            href: '/orders',
-          },
-          {
-            label: 'Low-stock variants',
-            icon: Boxes,
-            value: inventory.filter(
-              (o) =>
-                Number(o.data.stock) > 0 && Number(o.data.stock) <= Number(o.data.threshold || 5),
-            ).length,
-            href: '/inventory',
-          },
-          {
-            label: 'Out of stock',
-            icon: X,
-            value: inventory.filter((o) => Number(o.data.stock) === 0).length,
-            href: '/inventory',
-          },
+          { label: 'Pending orders', icon: Clock, value: filtered.filter((o) => o.data.status === 'pending').length, href: '/orders?status=pending' },
+          { label: 'Low-stock products', icon: Warehouse, value: inventory.filter(o => Number(o.data.stock) > 0 && Number(o.data.stock) <= Number(o.data.threshold ?? 5)).length, href: '/inventory?status=low_stock' },
+          { label: 'Out-of-stock products', icon: Package, value: inventory.filter(o => Number(o.data.stock) === 0).length, href: '/inventory?status=out_of_stock' },
         ].map((s) => (
           <Link href={s.href} key={s.label}>
             <s.icon size={19} />
             <div>
               <span>{s.label}</span>
-              <strong>{connected ? s.value : '—'}</strong>
+              <strong>{s.value}</strong>
             </div>
             <MoveUpRight size={15} />
           </Link>
         ))}
       </div>
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Recent orders</h2>
-            <p>The latest from your boutique</p>
+      <div className="work-grid">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Recent orders</h2>
+              <p>The latest from your boutique</p>
+            </div>
+            <Link className="text-link" href="/orders">
+              View all orders <ArrowUpRight size={14} />
+            </Link>
           </div>
-          <Link className="text-link" href="/orders">
-            View all orders <ArrowUpRight size={14} />
-          </Link>
-        </div>
-        <DataTable
-          rows={recent(filtered)}
-          columns={['number', 'customer_name', 'total_minor', 'status', 'payment_status']}
-          emptyTitle="Every order begins a new story"
-          emptyText={
-            connected
-              ? 'Orders will appear here when a customer checks out.'
-              : 'Connect your backend to see customer orders here.'
-          }
-        />
-      </section>
-      <div className="bottom-grid">
+          <DataTable
+            rows={recent(filtered)}
+            columns={['number', 'customer_name', 'total_minor', 'status', 'payment_status']}
+            emptyTitle="Every order begins a new story"
+            emptyText="Orders will appear here when a customer checks out."
+          />
+        </section>
+
+      </div>
+      <div className="dashboard-detail-grid">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Low Stock Alerts</h2>
+              <p className="stock-badges">
+                <span className="stock-badge warn">{inventory.filter((o) => Number(o.data.stock) > 0 && Number(o.data.stock) <= Number(o.data.threshold ?? 5)).length} low</span>
+                <span className="stock-badge out">{inventory.filter((o) => Number(o.data.stock) === 0).length} out of stock</span>
+              </p>
+            </div>
+            <Link href="/inventory">Inventory</Link>
+          </div>
+          <DataTable rows={lowStock.slice(0,5)} columns={['sku','stock','threshold']} emptyTitle="No low stock alerts" emptyText="Stock alerts appear when variants reach their threshold."/>
+        </section>
         <section className="panel">
           <div className="panel-heading">
             <div>
               <h2>Best-selling pieces</h2>
               <p>What your customers are loving</p>
             </div>
-            <Link href="/reports">
+            <Link href="/reports" aria-label="Open reports">
               <ArrowUpRight size={17} />
             </Link>
           </div>
@@ -479,17 +455,54 @@ export function Dashboard({
             emptyText="Best sellers are calculated from actual order items."
           />
         </section>
-        <section className="panel quick-actions"><div className="panel-heading"><div><h2>Quick Actions</h2><p>Keep your store moving</p></div></div><div className="action-grid">{[
-          {label:'Add Product',href:'/products?create=1',icon:Plus}, {label:'Manage Orders',href:'/orders',icon:ShoppingBag}, {label:'Update Inventory',href:'/inventory',icon:Warehouse}, {label:'Create Discount',href:'/coupons?create=1',icon:TicketPercent}, {label:'Publish Banner',href:'/hero_banners?create=1',icon:ImageIcon}, {label:'View Reports',href:'/reports',icon:FileChartColumn}
-        ].map(action => <Link key={action.label} href={action.href}><action.icon size={20}/>{action.label}</Link>)}</div></section>
+        <section className="panel"><div className="panel-heading"><h2>Category Performance</h2><BarChart3 size={20}/></div>{categories.size ? <div className="category-list">{[...categories].map(([name,value]) => <div key={name}><span>{name}</span><strong>{money(value)}</strong><progress value={value} max={Math.max(...categories.values(),1)}/></div>)}</div> : <Empty icon={BarChart3} text="Category sales will appear with paid orders."/>}</section>
+        <section className="panel"><div className="panel-heading"><h2>Recent Customers</h2><Link href="/customers">Customers</Link></div><DataTable rows={recent(customers)} columns={['name','email']} emptyTitle="No customers yet" emptyText="Registered customers will appear here."/></section>
+        <section className="panel span-all"><div className="panel-heading"><h2>Recent Activity</h2><Activity size={20}/></div><DataTable rows={recent(activity)} columns={['actor','resource','action']} emptyTitle="No activity to display" emptyText="Store changes will appear here."/></section>
       </div>
-      <div className="dashboard-detail-grid">
-        <section className="panel"><div className="panel-heading"><h2>Category Performance</h2><BarChart3 size={20}/></div>{categories.size ? <div className="category-list">{[...categories].map(([name,value]) => <div key={name}><span>{name}</span><strong>{money(value)}</strong><progress value={value} max={Math.max(...categories.values(),1)}/></div>)}</div> : <Empty icon={BarChart3} text={connected ? 'Category sales will appear with paid orders.' : 'Connect your store to compare category sales.'}/>}</section>
-        <section className="panel"><div className="panel-heading"><h2>Low Stock Alerts</h2><Link href="/inventory">Inventory</Link></div><DataTable rows={lowStock.slice(0,5)} columns={['sku','stock','threshold']} emptyTitle={connected ? 'No low stock alerts' : 'Inventory unavailable'} emptyText={connected ? 'Stock alerts appear when variants reach their threshold.' : 'Connect your store to monitor stock levels.'}/></section>
-        <section className="panel"><div className="panel-heading"><h2>Recent Customers</h2><Link href="/customers">Customers</Link></div><DataTable rows={recent(customers)} columns={['name','email']} emptyTitle={connected ? 'No customers yet' : 'Customers unavailable'} emptyText="Registered customers will appear here."/></section>
-        <section className="panel"><div className="panel-heading"><h2>Recent Activity</h2><Activity size={20}/></div><DataTable rows={recent(activity)} columns={['actor','resource','action']} emptyTitle="No activity to display" emptyText={connected ? 'Store changes will appear here.' : 'Connect your store to view its activity.'}/></section>
-      </div>
+      </>}
     </motion.div>
+  );
+}
+function SetupCard({ error }: { error?: string }) {
+  const router = useRouter();
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState('');
+  async function retry() {
+    setChecking(true);
+    try { const response = await fetch('/api/health', { cache: 'no-store' }); const status = await response.json(); setMessage(status.message || 'Connection check completed.'); } catch { setMessage('Unable to reach the server. Please retry.'); }
+    router.refresh();
+    setChecking(false);
+  }
+  const steps = [
+    { icon: KeyRound, title: 'Add your Supabase keys', text: <>Set <code>SUPABASE_URL</code>, <code>SUPABASE_ANON_KEY</code> and <code>APP_URL</code> in <code>admin-panel/.env.local</code>.</> },
+    { icon: RefreshCw, title: 'Verify database connectivity', text: <>Restart the server after configuration, then use Check again below.</> },
+    { icon: ShieldCheck, title: 'Import or create products', text: <><Link href="/products?create=1">Create your first product</Link> once your store is verified.</> },
+  ];
+  const preview = ['Revenue, orders, customers and products at a glance', 'Revenue trend with previous-period comparison', 'Orders that need attention and low-stock alerts', 'Best sellers, category sales and recent activity'];
+  return (
+    <section className={`setup-card ${error ? 'has-error' : ''}`} aria-labelledby="setup-title">
+      <div className="setup-main">
+        <span className="setup-icon">{error ? <TriangleAlert size={22} /> : <Database size={22} />}</span>
+        <h2 id="setup-title">{error ? 'We couldn’t load your dashboard' : 'Connect your store to get started'}</h2>
+        <p>{error ? error : 'Your dashboard fills in automatically once Affan Boutique’s database is connected. '}</p>
+        <ol className="setup-steps">
+          {steps.map((s, i) => (
+            <li key={s.title}>
+              <span className="setup-step-no">{i + 1}</span>
+              <div><strong>{s.title}</strong><p>{s.text}</p></div>
+            </li>
+          ))}
+        </ol>
+        {message && <p role="status">{message}</p>}<div className="setup-actions">
+          <Link className="button primary" href="/setup">Open setup <ArrowUpRight size={15} /></Link>
+          <Button variant="outline" onClick={retry} disabled={checking}><RefreshCw size={15} />{checking ? 'Checking…' : 'Check again'}</Button>
+        </div>
+      </div>
+      <aside className="setup-preview">
+        <p className="eyebrow">ONCE CONNECTED</p>
+        <ul>{preview.map(p => <li key={p}><CheckCheck size={15} />{p}</li>)}</ul>
+      </aside>
+    </section>
   );
 }
 function ChartEmpty() { return <BarChart3 size={34} strokeWidth={1.5} />; }
@@ -500,7 +513,7 @@ function CountValue({value}: {value: string}) {
   useEffect(() => {
     const number = Number(value.replace(/[^0-9.]/g,''));
     if (reduced || !/[0-9]/.test(value)) return;
-    const currency = value.includes('PKR') || value.includes('Rs') || value.includes('?');
+    const currency = value.includes('PKR') || value.includes('Rs');
     const controls = animate(0, number, { duration: .45, onUpdate: current => { if(ref.current) ref.current.textContent = currency ? money(Math.round(current * 100)) : Math.round(current).toLocaleString(); }, onComplete: () => { if(ref.current) ref.current.textContent = value; } });
     return () => controls.stop();
   },[value,reduced]);

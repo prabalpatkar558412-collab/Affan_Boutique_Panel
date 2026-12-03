@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
 import type { ConnectionStatus } from '@/lib/connection';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import {
@@ -31,11 +30,8 @@ import {
   Settings,
   Search,
   Bell,
-  PanelLeftClose,
-  PanelLeftOpen,
   ChevronDown,
   LogOut,
-  Menu,
   Command,
   ExternalLink,
   Database, Store, X, RefreshCw, UserRound,
@@ -92,7 +88,6 @@ export function Shell({
   const accountRef = useRef<HTMLDivElement>(null);
   const mobileButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
-  const reducedMotion = useReducedMotion();
   useEffect(() => {
     if (navRef.current) navRef.current.scrollTop = Number(sessionStorage.getItem('affan-nav-scroll') || 0);
   }, []);
@@ -121,13 +116,21 @@ export function Shell({
     } finally { setChecking(false); }
   }
   const connectionLabel = checking ? 'Connecting' : health.verified ? 'Connected' : health.configured ? 'Connection failed' : 'Setup required';
+  const navigationGroups: Record<string, string[]> = {
+    Overview: ['dashboard', 'analytics'],
+    Commerce: ['orders', 'products', 'categories', 'collections', 'inventory', 'customers', 'coupons'],
+    Content: ['homepage', 'hero_banners', 'promotional_banners', 'splash', 'announcements', 'media'],
+    Business: ['payments', 'shipping', 'reports', 'support'],
+    Administration: ['admin_users', 'roles', 'activity', 'settings'],
+  };
+  const navigationLabels: Record<string, string> = { coupons: 'Discounts', hero_banners: 'Banners', promotional_banners: 'Promotional Banners', splash: 'Splash Animation', media: 'Media Library', support: 'Customer Support', admin_users: 'Admin Users', roles: 'Roles and Permissions', activity: 'Activity Logs' };
   const nav = [
     { key: 'dashboard', title: 'Dashboard', group: 'Workspace' },
     { key: 'analytics', title: 'Analytics', group: 'Workspace' },
     ...resources.map(({ key, title, group }) => ({ key, title, group })),
     { key: 'reports', title: 'Reports', group: 'Business Management' },
     { key: 'roles', title: 'Roles & Permissions', group: 'Administration' },
-  ].filter(
+  ].map(item => ({ ...item, title: navigationLabels[item.key] || item.title, group: Object.entries(navigationGroups).find(([, keys]) => keys.includes(item.key))?.[0] || item.group })).filter(
     (r) =>
       !connected ||
       !user ||
@@ -138,13 +141,7 @@ export function Shell({
   const order = ['dashboard','analytics','orders','products','categories','collections','inventory','customers','coupons','homepage','hero_banners','promotional_banners','splash','announcements','media','payments','shipping','reports','support','admin_users','roles','activity','settings'];
   nav.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const current = nav.find((n) => isActive(n.key))?.title ?? 'Connection & Setup';
-  const groups = [
-    'Workspace',
-    'Commerce',
-    'Content Management',
-    'Business Management',
-    'Administration',
-  ];
+  const groups = Object.keys(navigationGroups);
   useEffect(() => {
     if (!open) return;
     const media = window.matchMedia('(max-width: 1024px)');
@@ -190,7 +187,7 @@ export function Shell({
             </Link>
             <button className="drawer-close" aria-label="Close navigation" onClick={closeNavigation}><X size={20} /></button>
           </div>
-          <div className="workspace-label" title="Affan Boutique ? Store management">
+          <div className="workspace-label" title="Affan Boutique store management">
             <Store size={20} />
             <div>Affan Boutique<small>Store management</small></div>
           </div>
@@ -200,7 +197,7 @@ export function Shell({
                 <button className="nav-group-toggle" aria-expanded={!closedGroups.includes(group)} aria-controls={`group-${group.replaceAll(' ', '-')}`} onClick={() => setClosedGroups(previous => previous.includes(group) ? previous.filter(g => g !== group) : [...previous, group])}>
                   <span>{group}</span><ChevronDown size={13} className={closedGroups.includes(group) ? 'group-closed' : ''} />
                 </button>
-                <div id={`group-${group.replaceAll(' ', '-')}`} className={`nav-group-items ${closedGroups.includes(group) ? 'is-closed' : ''}`}><div>
+                <div id={`group-${group.replaceAll(' ', '-')}`} inert={closedGroups.includes(group)} className={`nav-group-items ${closedGroups.includes(group) ? 'is-closed' : ''}`}><div>
                 {nav
                   .filter((n) => n.group === group)
                   .map((n) => {
@@ -216,16 +213,10 @@ export function Shell({
                           >
                             <Icon size={18} />
                             <span>{n.title}</span>
-                            {isActive(n.key) && <motion.i className="active-marker" layoutId="sidebar-active" transition={{ duration: reducedMotion ? 0 : 0.22 }} />}
+                            
                           </Link>
                         </Tooltip.Trigger>
-                        {false && (
-                          <Tooltip.Portal>
-                            <Tooltip.Content className="tooltip" side="right">
-                              {n.title}
-                            </Tooltip.Content>
-                          </Tooltip.Portal>
-                        )}
+
                       </Tooltip.Root>
                     );
                   })}
@@ -239,30 +230,29 @@ export function Shell({
               {health.verified || !health.configured ? <Link href="/setup" className="status-action" aria-label="Database setup"><Settings size={15} /></Link> : <button className="status-action" onClick={retryConnection} disabled={checking} aria-label="Retry database connection"><RefreshCw size={15} /></button>}
             </div>
             <div className="sidebar-account" ref={accountRef} onKeyDown={event => { if (event.key === 'Escape') { setAccountOpen(false); accountRef.current?.querySelector('button')?.focus(); } }}>
-              <button className="account-trigger" aria-expanded={accountOpen} aria-controls="sidebar-account-menu" onClick={() => setAccountOpen(!accountOpen)} title={user?.name || 'Setup preview'}>
+              <button className="account-trigger" aria-expanded={accountOpen} aria-controls="sidebar-account-menu" onClick={() => setAccountOpen(!accountOpen)} title={user?.name || 'Administrator access'}>
                 <span className="account-avatar">{user ? user.name.split(' ').map(n => n[0]).slice(0, 2).join('') : <UserRound size={20} />}</span>
-                <span className="account-copy"><strong>{user?.name || 'Store workspace'}</strong><small>{user?.role.replaceAll('_', ' ') || 'Setup preview'}</small></span><ChevronDown size={14} />
+                <span className="account-copy"><strong>{user?.name || 'Store workspace'}</strong><small>{user?.role.replaceAll('_', ' ') || 'Not signed in'}</small></span><ChevronDown size={14} />
               </button>
               {accountOpen && <div id="sidebar-account-menu" className="account-menu">
                 <p>{user?.email || 'Connect your store to sign in'}</p>
                 {user ? <><Link href="/login?reset=1" onClick={() => setAccountOpen(false)}><UserRound size={16} />Profile settings</Link><Link href="/login?reset=1" onClick={() => setAccountOpen(false)}><Settings size={16} />Account settings</Link><button onClick={logout}><LogOut size={16} />Logout</button></> : <Link href="/setup"><Database size={16} />Connection setup</Link>}
               </div>}
             </div>
-            <button className="collapse-toggle" onClick={closeNavigation} aria-label="Close sidebar"><PanelLeftClose size={18}/><span>Close sidebar</span></button>
+
           </div>
         </aside>
         <button className="navigation-backdrop" aria-label="Close navigation backdrop" tabIndex={-1} aria-hidden={!open} onClick={closeNavigation} />
         <div className="main-shell">
           <header className="topbar">
             <button ref={mobileButtonRef} className="icon-button navigation-toggle" aria-controls="admin-sidebar" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
-              <span className={`navigation-icon ${open ? 'is-open' : ''}`}><Menu size={22}/><X size={22}/></span>
-              <PanelLeftOpen className="sr-only" aria-hidden="true"/>
+              <span className={`hamburger-lines ${open ? 'is-open' : ''}`} aria-hidden="true"><span/><span/><span/></span>
             </button>
             <div className="breadcrumbs">
               Workspace <span>/</span>
               <strong>{current}</strong>
             </div>
-            <div className="top-actions"><Link className={`header-health ${health.verified ? 'verified' : ''}`} href="/setup" title={health.message}><Database size={16}/><span>{connectionLabel}</span></Link>
+            <div className="top-actions">{path !== '/dashboard' && <Link className={`header-health ${health.verified ? 'verified' : ''}`} href="/setup" title={health.message}><Database size={16}/><span>{connectionLabel}</span></Link>}
               <div className="global-search">
                 <Search size={16} />
                 <input
@@ -326,7 +316,7 @@ export function Shell({
                   </span>
                   <span>
                     {user?.name || 'Affan workspace'}
-                    <small>{user?.role.replaceAll('_', ' ') || 'Setup preview'}</small>
+                    <small>{user?.role.replaceAll('_', ' ') || 'Not signed in'}</small>
                   </span>
                   <ChevronDown size={14} />
                 </button>
@@ -348,12 +338,12 @@ export function Shell({
               </div>
             </div>
           </header>
-          {!connected && (
+          {!connected && path !== '/dashboard' && (
             <div className="connection-strip">
               <Database size={16} />
               <strong>Connection required</strong>
               <span>{health.message}</span>
-              <button className="connection-retry" onClick={retryConnection} disabled={checking}><RefreshCw size={14}/>{checking ? 'Checking?' : 'Retry'}</button><Link href="/setup">
+              <button className="connection-retry" onClick={retryConnection} disabled={checking}><RefreshCw size={14}/>{checking ? 'Checking…' : 'Retry'}</button><Link href="/setup">
                 Connect Store <ExternalLink size={14} />
               </Link>
             </div>
