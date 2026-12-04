@@ -79,6 +79,7 @@ export function Editor({
     const common = {
       id: `f-${f.key}`,
       'aria-invalid': Boolean(errors[f.key]),
+      'aria-describedby': [f.hint ? `hint-${f.key}` : '', errors[f.key] ? `error-${f.key}` : ''].filter(Boolean).join(' ') || undefined,
       disabled: !connected || isSubmitting,
     };
     if (f.type === 'textarea') return <textarea rows={4} {...common} {...register(f.key)} />;
@@ -148,9 +149,9 @@ export function Editor({
                 {f.required && <span className="required"> *</span>}
               </label>
               {f.type !== 'checkbox' && field(f)}
-              {f.hint && <small>{f.hint}</small>}
+              {f.hint && <small id={`hint-${f.key}`}>{f.hint}</small>}
               {errors[f.key] && (
-                <small className="field-error">{String(errors[f.key]?.message)}</small>
+                <small id={`error-${f.key}`} role="alert" className="field-error">{String(errors[f.key]?.message)}</small>
               )}
             </div>
           ))}
@@ -166,6 +167,7 @@ export function Editor({
               ? 'Saved changes use the shared database.'
               : 'Connect Supabase to save and publish.'}
           </p>
+          {onDone && <Button type="button" variant="outline" disabled={isSubmitting} onClick={onDone}>Cancel</Button>}
           <Button disabled={!connected || isSubmitting || !!jsonError} type="submit">
             <Save size={16} />
             {isSubmitting

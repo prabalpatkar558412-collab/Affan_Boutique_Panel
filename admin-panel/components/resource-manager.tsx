@@ -44,6 +44,7 @@ export function ResourceManager({
   }, [connected, resource.readOnly]);
   const file = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const itemLabel = ({ admin_users: 'administrator', inventory: 'variant', categories: 'category', coupons: 'discount', homepage: 'section', media: 'image', shipping: 'shipping method', support: 'support ticket' } as Record<string, string>)[resource.key] || resource.title.toLowerCase().replace(/s$/, '');
   const all = [...rows, ...extra];
   const filtered = all.filter(
     (r) =>
@@ -155,11 +156,7 @@ export function ResourceManager({
                 }}
               >
                 <Plus size={16} /> Add{' '}
-                {resource.key === 'admin_users'
-                  ? 'administrator'
-                  : resource.title === 'Inventory'
-                    ? 'variant'
-                    : resource.title.toLowerCase().replace(/s$/, '')}
+                {itemLabel}
               </Button>
             )
           )}
@@ -240,9 +237,12 @@ export function ResourceManager({
                 hidden
                 onChange={(e) => upload(e.target.files)}
               />
-              <Upload size={24} />
-              <h3>Images, thoughtfully organized</h3>
-              <p>Drag images here or choose Upload images. JPEG, PNG and WebP · up to 5 MB each.</p>
+              <div className="upload-intro">
+                <span className="upload-icon"><Upload size={24} /></span>
+                <h3>Upload your boutique imagery</h3>
+                <p>Drag images here. JPEG, PNG and WebP · up to 5 MB each.</p>
+                <Button variant="outline" disabled={!connected || busy} onClick={() => file.current?.click()}>{busy ? 'Uploading…' : 'Choose images'}</Button>
+              </div>
               <div className="media-grid">
                 {all
                   .filter((r) => String(r.data.name).toLowerCase().includes(search.toLowerCase()))
@@ -281,7 +281,7 @@ export function ResourceManager({
                 setRow(r);
                 setOpen(true);
               }}
-              emptyTitle={`Your ${resource.title.toLowerCase()} belong here`}
+              emptyTitle={connected ? `No ${resource.title.toLowerCase()} yet` : `${resource.title} will appear here`}
               emptyText={
                 connected
                   ? 'No matching records. Adjust your filters or create your first record.'
@@ -340,7 +340,7 @@ export function ResourceManager({
         title={
           row
             ? String(row.data.name || row.data.number || resource.title)
-            : `New ${resource.title.toLowerCase()}`
+            : `New ${itemLabel}`
         }
         description={resource.description}
         wide
@@ -531,7 +531,7 @@ function StockDetails({
             onChange={(e) => setReason(e.target.value)}
           />
         </label>
-        <Button disabled={busy || !delta || !reason.trim() || Number(row.data.stock) + delta < 0}>
+        <Button type="submit" disabled={busy || !delta || !reason.trim() || Number(row.data.stock) + delta < 0}>
           Record stock adjustment
         </Button>
         <p className="muted">

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorize } from '@/lib/supabase';
+import { isAllowedAppOrigin } from '@/lib/origin';
 export async function POST(req: NextRequest) {
   try {
-    if (req.headers.get('origin') !== new URL(req.url).origin) throw new Error('Forbidden');
+    if (!isAllowedAppOrigin(req))
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const { db } = await authorize('media');
     const form = await req.formData();
     const file = form.get('file');

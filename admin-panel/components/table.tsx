@@ -9,7 +9,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from '@tanstack/react-table';
-import { ArrowUpDown, Inbox, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUpDown, ArrowUpRight, Inbox, ChevronLeft, ChevronRight, ImageIcon } from 'lucide-react';
 import { money, type RecordRow } from '@/lib/domain';
 export function display(key: string, value: unknown) {
   if (value === null || value === undefined || value === '') return '—';
@@ -55,6 +55,14 @@ export function DataTable({
             <span className={`badge ${String(info.getValue()).toLowerCase()}`}>
               {display(key, info.getValue())}
             </span>
+          ) : key === 'name' && ('images' in info.row.original.data || 'image' in info.row.original.data) ? (
+            <div className="table-product">
+              {(() => {
+                const value = info.row.original.data.image || (Array.isArray(info.row.original.data.images) ? info.row.original.data.images[0] : undefined);
+                return typeof value === 'string' && /^https?:\/\//.test(value) ? <img src={value} alt="" width={36} height={44} loading="lazy" /> : <span className="product-placeholder"><ImageIcon size={18} /></span>;
+              })()}
+              <span>{display(key, info.getValue())}</span>
+            </div>
           ) : (
             display(key, info.getValue())
           ),
@@ -72,6 +80,7 @@ export function DataTable({
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     initialState: { pagination: { pageSize: 10 } },
+    getRowId: row => row.id,
   });
   if (!data.length)
     return (
@@ -79,8 +88,8 @@ export function DataTable({
         <div className="empty-icon">
           <Inbox size={25} />
         </div>
-        <h3>{emptyTitle}</h3>
-        <p>{emptyText}</p>
+        <h3>{search ? 'No matching records' : emptyTitle}</h3>
+        <p>{search ? 'Try another search or clear your filters to see more records.' : emptyText}</p>
       </div>
     );
   return (
@@ -90,9 +99,14 @@ export function DataTable({
           <thead>
             {table.getHeaderGroups().map((g) => (
               <tr key={g.id}>
-                {selectable && <th>Select</th>}
+                {selectable && <th><input type="checkbox" aria-label="Select all records on this page" checked={table.getRowModel().rows.length > 0 && table.getRowModel().rows.every(row => selected.includes(row.original.id))} onChange={event => {
+                  const pageIds = table.getRowModel().rows.map(row => row.original.id);
+                  const ids = event.target.checked ? [...new Set([...selected, ...pageIds])] : selected.filter(id => !pageIds.includes(id));
+                  setSelected(ids);
+                  onSelection?.(data.filter(row => ids.includes(row.id)));
+                }}/></th>}
                 {g.headers.map((h) => (
-                  <th key={h.id}>
+                  <th key={h.id} aria-sort={h.column.getIsSorted() === 'asc' ? 'ascending' : h.column.getIsSorted() === 'desc' ? 'descending' : 'none'}>
                     <button onClick={h.column.getToggleSortingHandler()}>
                       {flexRender(h.column.columnDef.header, h.getContext())}
                       <ArrowUpDown size={12} />
@@ -105,7 +119,7 @@ export function DataTable({
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id}>
+              <tr key={row.id} data-selected={selected.includes(row.original.id)}>
                 {selectable && (
                   <td>
                     <input
@@ -127,8 +141,8 @@ export function DataTable({
                 ))}
                 {onSelect && (
                   <td>
-                    <button className="text-link" onClick={() => onSelect(row.original)}>
-                      View / edit
+                    <button className="text-link row-action" aria-label={`View details for ${row.original.data.name || row.original.data.number || row.original.id}`} onClick={() => onSelect(row.original)}>
+                      Details <ArrowUpRight size={15} />
                     </button>
                   </td>
                 )}

@@ -34,7 +34,7 @@ import {
   LogOut,
   Command,
   ExternalLink,
-  Database, Store, X, RefreshCw, UserRound,
+  Database, Store, RefreshCw, UserRound,
 } from 'lucide-react';
 import { resources } from '@/lib/resources';
 import { allowed, type Role } from '@/lib/domain';
@@ -88,10 +88,28 @@ export function Shell({
   const accountRef = useRef<HTMLDivElement>(null);
   const mobileButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (event.key === 'Escape') { setSearch(''); setProfile(false); setNotifications(false); }
+    }
+    function dismiss(event: MouseEvent) {
+      if (!headerRef.current?.contains(event.target as Node)) { setSearch(''); setProfile(false); setNotifications(false); }
+    }
+    document.addEventListener('keydown', keyboard);
+    document.addEventListener('mousedown', dismiss);
+    return () => { document.removeEventListener('keydown', keyboard); document.removeEventListener('mousedown', dismiss); };
+  }, []);
   useEffect(() => {
     let frame = 0;
     try {
-      const savedOpen = localStorage.getItem('affan-sidebar-open') === 'true';
+      const saved = localStorage.getItem('affan-sidebar-open');
+      const savedOpen = saved === null ? window.matchMedia('(min-width: 1025px)').matches : saved === 'true';
       const groups: unknown = JSON.parse(localStorage.getItem('affan-sidebar-closed-groups') || '[]');
       const scroll = Number(localStorage.getItem('affan-nav-scroll') || sessionStorage.getItem('affan-nav-scroll') || 0);
       frame = requestAnimationFrame(() => {
@@ -107,7 +125,6 @@ export function Shell({
     try { localStorage.setItem('affan-sidebar-open', String(next)); } catch {}
     if (!next) { setAccountOpen(false); mobileButtonRef.current?.focus(); }
   }
-  function closeNavigation() { changeNavigation(false); }
   function toggleGroup(group: string) {
     const next = closedGroups.includes(group) ? closedGroups.filter(g => g !== group) : [...closedGroups, group];
     setClosedGroups(next);
@@ -197,10 +214,9 @@ export function Shell({
         <aside ref={sidebarRef} id="admin-sidebar" className="sidebar premium-sidebar" inert={!open} aria-hidden={!open} aria-label="Administration sidebar">
           <div className="brand-header">
             <Link href="/dashboard" className="brand" aria-label="Affan Boutique dashboard">
-              <div className="brand-image"><img src="/brand/logo.png" alt="Affan Boutique ? A Group of Junaid Fabrics" /></div>
+              <div className="brand-image"><img src="/brand/logo.png" alt="Affan Boutique — A Group of Junaid Fabrics" /></div>
               <span>SUPER ADMIN PORTAL</span>
             </Link>
-            <button className="drawer-close" aria-label="Close navigation" onClick={closeNavigation}><X size={20} /></button>
           </div>
           <div className="workspace-label" title="Affan Boutique store management">
             <Store size={20} />
@@ -258,8 +274,8 @@ export function Shell({
         </aside>
         <div className="navigation-backdrop" aria-hidden="true" />
         <div className="main-shell">
-          <header className="topbar">
-            <button ref={mobileButtonRef} className="icon-button navigation-toggle" aria-controls="admin-sidebar" aria-expanded={open} onClick={() => changeNavigation(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
+          <header ref={headerRef} className="topbar">
+            <button ref={mobileButtonRef} className="icon-button navigation-toggle" title={open ? 'Close navigation' : 'Open navigation'} aria-controls="admin-sidebar" aria-expanded={open} onClick={() => changeNavigation(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}>
               <span className={`hamburger-lines ${open ? 'is-open' : ''}`} aria-hidden="true"><span/><span/><span/></span>
             </button>
             <div className="breadcrumbs">
@@ -270,10 +286,18 @@ export function Shell({
               <div className="global-search">
                 <Search size={16} />
                 <input
+                  ref={searchRef}
                   aria-label="Search pages"
+                  aria-keyshortcuts="Control+K Meta+K"
                   placeholder="Search your workspace…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && search.trim()) {
+                      const match = nav.find(item => item.title.toLowerCase().includes(search.trim().toLowerCase()));
+                      if (match) { router.push(`/${match.key}`); setSearch(''); event.currentTarget.blur(); }
+                    }
+                  }}
                 />
                 <kbd>
                   <Command size={11} /> K
@@ -297,7 +321,9 @@ export function Shell({
                 <button
                   className="icon-button notification"
                   aria-label="Notifications"
-                  onClick={() => setNotifications(!notifications)}
+                  aria-expanded={notifications}
+                  title="Notifications"
+                  onClick={() => { setNotifications(!notifications); setProfile(false); }}
                 >
                   <Bell size={19} />
                 </button>
@@ -320,7 +346,7 @@ export function Shell({
               </div>
               <div className="top-divider" />
               <div className="menu-wrap">
-                <button className="profile" onClick={() => setProfile(!profile)}>
+                <button className="profile" aria-label="Administrator account" aria-expanded={profile} onClick={() => { setProfile(!profile); setNotifications(false); }}>
                   <span className="avatar">
                     {user?.name
                       ?.split(' ')
@@ -352,7 +378,7 @@ export function Shell({
               </div>
             </div>
           </header>
-          {!connected && path !== '/dashboard' && (
+          {!connected && path === '/setup' && (
             <div className="connection-strip">
               <Database size={16} />
               <strong>Connection required</strong>

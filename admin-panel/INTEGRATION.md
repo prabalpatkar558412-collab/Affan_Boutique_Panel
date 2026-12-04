@@ -1,6 +1,6 @@
 # Shared customer application integration
 
-No live backend credentials were present during implementation. All remote synchronization remains unverified until both applications point to the same inspected Supabase project and migrations are applied.
+The admin panel was connected to the existing Supabase project `xjsorzlocpfnvfylgeii` on 4 December 2026. Migrations 001 and 002 were applied after inspecting its empty schema, and the admin health endpoint verifies database, authentication and media storage. Mobile configuration and remote synchronization remain unverified until the customer application uses the same project and completes the acceptance run below.
 
 ## Mobile configuration
 
@@ -30,7 +30,7 @@ Restart Expo so public environment values are bundled. A real phone cannot use t
 
 ## Remaining integration limits
 
-- Live project connectivity, account creation, image upload, device behavior and cross-app workflows have not been executed against a hosted backend.
+- Admin connectivity is verified against the hosted backend. Account creation, authenticated image upload, device behavior and cross-app workflows remain unverified.
 - Customer tokens are intentionally memory-only; sign in again after restarting the app. Persistent sessions require a reviewed SecureStore integration. Account/profile UI is still partly local; account deletion, full cross-device order discovery and authenticated address/wishlist synchronization remain to be implemented.
 - Cart estimates still use the original local display rules. Before payment review, checkout requests a server quote for the configured city shipping and coupon eligibility. The submitted expected total must still match the transaction's fresh calculation; changed totals are rejected before order creation. Cart display parity with arbitrary configured offers needs further UI work.
 - Existing wallet/card choices have no configured provider. Only COD is accepted by the backend. Online charges, webhooks and refunds remain unavailable.

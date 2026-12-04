@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backend, identity } from '@/lib/supabase';
+import { getAppBaseUrl, isAllowedAppOrigin } from '@/lib/origin';
 import { z } from 'zod';
 export async function POST(req: NextRequest) {
   try {
-    if (req.headers.get('origin') !== new URL(req.url).origin)
+    if (!isAllowedAppOrigin(req))
       return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
     const input = await req.json();
     const db = await backend();
@@ -13,8 +14,11 @@ export async function POST(req: NextRequest) {
     }
     if (input.action === 'reset') {
       const email = z.email().parse(input.email);
+      const appBaseUrl = getAppBaseUrl(req);
+      if (!appBaseUrl)
+        return NextResponse.json({ error: 'Password reset is not configured.' }, { status: 500 });
       const { error } = await db.auth.resetPasswordForEmail(email, {
-        redirectTo: `${process.env.APP_URL || new URL(req.url).origin}/auth/confirm`,
+        redirectTo: `${appBaseUrl}/auth/confirm`,
       });
       if (error) throw error;
       return NextResponse.json({ ok: true });

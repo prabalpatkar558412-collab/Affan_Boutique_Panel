@@ -4,28 +4,30 @@ Independent Next.js App Router application in `Affan_Boutique_panel/admin-panel`
 
 ## Current connection status
 
-**Not connected to a live Supabase project.** No `.env.local`, public project key, database connection, or administrator account was supplied. No migrations have been executed against a hosted database. The setup notice stays visible until `/api/health` verifies the storefront database RPC, Supabase Auth, and the media bucket. Entering environment variables alone does not count as a verified connection.
+**Connected and verified on 4 December 2026.** The local panel uses the existing Supabase project `xjsorzlocpfnvfylgeii`. After verifying that its public schema and storage buckets were empty, migrations `001_admin.sql` and `002_storefront.sql` were applied through its SQL Editor. The panel's `/api/health` returns HTTP 200 with database, authentication, storage and overall verification all true. Development demo mode is disabled; the live catalogue is currently empty.
+
+The Supabase Auth user list is empty. Create the first administrator using the instructions below before signing in. Customer-app configuration and cross-app synchronization remain unverified. The local URL and public anon key are stored in the ignored `.env.local` file.
 
 ```powershell
 cd admin-panel
-Copy-Item .env.example .env.local
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 npm ci
-npm run dev
+npm run dev -- --port 3001
 ```
 
-Open http://127.0.0.1:3000. Set these values in `.env.local` and restart Next.js:
+Open http://127.0.0.1:3001. This checkout uses port 3001 because another local application uses port 3000. These values are already configured in `.env.local`; restart Next.js after changing them:
 
 | Variable | Value |
 | --- | --- |
 | `SUPABASE_URL` | Existing project's HTTPS URL |
 | `SUPABASE_ANON_KEY` | Same project's public anon or publishable key |
-| `APP_URL` | `http://127.0.0.1:3000` locally; deployment HTTPS origin in production |
+| `APP_URL` | `http://127.0.0.1:3001` locally; deployment HTTPS origin in production |
 
 No service-role key is needed by this admin application. Secret and service-role credentials are rejected by its backend client. Never add them to public environment variables or mobile configuration.
 
 ## Inspect the target before applying SQL
 
-The supplied parent repository contained only reserved `supabase` files, with no deployed schema or credentials. SQL files here are a proposed shared schema, not proof of a remote migration.
+Both migrations have already been applied to the configured project. Do not rerun them there. For a different project, inspect its schema before following the initial setup procedure below.
 
 1. Inspect your existing Supabase project's tables, functions, Auth setup and storage policies using its dashboard. Obtain a backup before adapting an existing schema.
 2. `supabase/migrations/001_admin.sql` is an initial schema for that reserved backend. It intentionally fails on conflicting table names. Do not run it against an unrelated or already populated schema.
@@ -54,7 +56,7 @@ values ('REPLACE-WITH-AUTH-USER-UUID','Boutique Owner','super_admin',true);
 
 ## Mobile integration
 
-See [INTEGRATION.md](INTEGRATION.md). Integration source changes have been applied to the existing sibling mobile project. Set `EXPO_PUBLIC_DATA_MODE=supabase` and use the same project's public URL/key there. No credentials have been supplied or configured in either app.
+See [INTEGRATION.md](INTEGRATION.md). Integration source changes have been applied to the existing sibling mobile project. Set `EXPO_PUBLIC_DATA_MODE=supabase` and use the same project's public URL/key there. The admin panel is configured and verified; the mobile environment and synchronization have not been verified from this workspace.
 
 ## Verification
 

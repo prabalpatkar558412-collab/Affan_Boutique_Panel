@@ -29,7 +29,7 @@ import {
   Clock,
   CheckCheck,
   Info, TicketPercent, Image as ImageIcon, FileChartColumn, Warehouse, Activity, BarChart3,
-  Database, KeyRound, RefreshCw, ShieldCheck, TriangleAlert,
+  Database, KeyRound, RefreshCw, ShieldCheck, TriangleAlert, TrendingUp, TrendingDown,
 } from 'lucide-react';
 import type { RecordRow } from '@/lib/domain';
 import { money, csv } from '@/lib/domain';
@@ -213,7 +213,7 @@ export function Dashboard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      {demo && <div className="demo-indicator" role="status" title="Read-only development preview. Sample records are isolated; no database writes."><Database size={16}/>Demo Mode ? Sample Data</div>}
+      {demo && <div className="demo-indicator" role="status" title="Read-only development preview. Sample records are isolated; no database writes."><Database size={16}/>Demo Mode · Sample Data</div>}
       <div className="page-title">
         <div>
           
@@ -279,7 +279,7 @@ export function Dashboard({
               <span className="tiny-line" />
               {s.note}
             </div>
-            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <div className="kpi-comparison">{i === 0 ? `Previous period: ${money(previousRevenue)}${previousRevenue && growth !== null ? ` · ${growth >= 0 ? '▲' : '▼'} ${Math.abs(growth).toFixed(1)}%` : ' / Growth N/A'}` : i === 1 ? `Previous period: ${previousOrders.length}` : 'Previous period: N/A'}</div>}
+            {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <div className="kpi-comparison">{i === 0 ? <>Previous: {money(previousRevenue)}{previousRevenue > 0 && growth !== null && <span className="metric-growth">{growth >= 0 ? <TrendingUp size={14}/> : <TrendingDown size={14}/>} {Math.abs(growth).toFixed(1)}%</span>}</> : i === 1 ? `Previous period: ${previousOrders.length}` : 'All time · Current total'}</div>}
             {connected && access.includes(i < 2 ? 'orders' : i === 2 ? 'customers' : 'products') && <Sparkline rows={i < 2 ? filtered : i === 2 ? customers : products} revenue={i === 0} lower={bounds.lower.getTime()} upper={bounds.upper.getTime()} />}
                         <Link className="kpi-navigation" href={['/reports','/orders','/customers','/products'][i]}>View {i === 0 ? 'report' : s.label.replace('Total ','')}<ArrowUpRight size={14}/></Link>
           </motion.div>
@@ -422,7 +422,15 @@ export function Dashboard({
             emptyText="Orders will appear here when a customer checks out."
           />
         </section>
-
+        <section className="panel inventory-summary">
+          <div className="panel-heading"><div><h2>Inventory Overview</h2><p>Availability across your catalogue</p></div><Warehouse size={19}/></div>
+          <div className="inventory-metrics">
+            <div><span>Units available</span><strong>{inventory.reduce((sum, item) => sum + Math.max(0, Number(item.data.stock) || 0), 0).toLocaleString()}</strong></div>
+            <div><span>Tracked variants</span><strong>{inventory.length.toLocaleString()}</strong></div>
+            <div><span>Healthy stock</span><strong>{inventory.filter(item => Number(item.data.stock) > Number(item.data.threshold ?? 5)).length.toLocaleString()}</strong></div>
+          </div>
+          <div className="panel-foot"><span>Current inventory snapshot</span><Link href="/inventory">Manage stock <ArrowUpRight size={14}/></Link></div>
+        </section>
       </div>
       <div className="dashboard-detail-grid">
         <section className="panel">
